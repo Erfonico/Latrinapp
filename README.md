@@ -18,7 +18,7 @@ Download the APK from the [Releases](https://github.com/Erfonico/Latrinapp/relea
 
 ## Privacy
 
-The app has no server of its own. To work, it requests the map area around you from [OpenFreeMap](https://openfreemap.org) and sends the search coordinates to the Overpass servers (`overpass-api.de`, `overpass.private.coffee`). Your location is used only while the app is open.
+The app has no server of its own. To work, it requests the map area around you from [OpenFreeMap](https://openfreemap.org) and sends the search coordinates to the Overpass servers (`ovp.dresel.systems`, `overpass-api.de`, `overpass.private.coffee`). Your location is used only while the app is open.
 
 ## Development
 

@@ -5,7 +5,7 @@
   const FETCH = 1200;         // si scarica un po' di più...
   const REFETCH = 200;        // ...così dopo 200 m il chilometro è ancora coperto
   const T = texts(navigator.language);
-  const SERVERS = 2;          // gli indirizzi stanno in MainActivity
+  const SERVERS = 3;          // gli indirizzi stanno in MainActivity
   const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="2" width="5" height="9" rx="1"/><path d="M4.5 12H20c0 4-2.6 6.4-5.8 7l.8 3H8l.8-3.6C6 17 4.5 14.8 4.5 12z"/></svg>';
 
   let target = null;          // bagno mostrato nelle schede
@@ -223,7 +223,8 @@
   async function ask(radius, at) {
     const around = `(around:${radius},${at.lat},${at.lon})`;
     const query = `[out:json][timeout:20];(nwr["amenity"="toilets"]${around};nwr["toilets"="yes"]${around};);out center 400;`;
-    let error;
+    const errors = [];
+    let empty = null;
     for (let server = 0; server < SERVERS; server++) {
       const stop = new AbortController();
       const timer = setTimeout(() => stop.abort(), 40000);
@@ -232,10 +233,16 @@
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
         if (json.remark && !json.elements.length) throw new Error(json.remark);
-        return json.elements.map(Logic.toToilet).filter(Boolean);
-      } catch (e) { error = e; } finally { clearTimeout(timer); }
+        const found = json.elements.map(Logic.toToilet).filter(Boolean);
+        // Fuori dall'Europa il primo server risponde vuoto: si chiede anche agli altri.
+        if (server === 0 && !json.elements.length) { empty = found; continue; }
+        return found;
+      } catch (e) {
+        errors.push(`${server + 1}: ${e.message.startsWith('HTTP') ? e.message : e.name}`);
+      } finally { clearTimeout(timer); }
     }
-    throw error;
+    if (empty) return empty;
+    throw new Error(errors.join(', '));
   }
 
   async function refresh(force) {
@@ -250,7 +257,7 @@
       try { localStorage.setItem('toilets2', JSON.stringify({ toilets, at })); } catch (e) { /* pieno */ }
     } catch (e) {
       problem = 'download';
-      errorCode = e.message.slice(0, 40);
+      errorCode = e.message.slice(0, 80);
     }
     loading = false; checkArrival(); update();
   }

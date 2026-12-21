@@ -42,7 +42,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private static final String HOST = "appassets.androidplatform.net";
     private static final int PERMISSION_REQUEST = 1;
     private static final String APP_URL = "https://github.com/Erfonico/Latrinapp";
-    private static final String[] OVERPASS = {"https://overpass-api.de/api/interpreter",
+    // Il primo ha solo i dati europei, gli altri tutto il mondo.
+    private static final String[] OVERPASS = {"https://ovp.dresel.systems/api/interpreter",
+            "https://overpass-api.de/api/interpreter",
             "https://overpass.private.coffee/api/interpreter"};
 
     private WebView web;
@@ -236,7 +238,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         // identifica, e dalla WebView le intestazioni non si possono scegliere.
         private WebResourceResponse overpass(Uri url) {
             try {
-                String server = OVERPASS["1".equals(url.getQueryParameter("server")) ? 1 : 0];
+                String server = OVERPASS[Integer.parseInt(url.getQueryParameter("server"))];
                 byte[] body = ("data=" + URLEncoder.encode(url.getQueryParameter("data"), "UTF-8"))
                         .getBytes("UTF-8");
                 HttpURLConnection c = (HttpURLConnection) new URL(server).openConnection();
