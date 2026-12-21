@@ -52,3 +52,14 @@ test('italiano sui telefoni in italiano, inglese sugli altri, stesse voci', () =
   assert.strictEqual(texts('fr-FR').open, 'Open');
   assert.deepStrictEqual(Object.keys(texts('it')), Object.keys(texts('en')));
 });
+
+test('stima per tipo di locale quando mancano gli orari', () => {
+  const at = (h, m = 0) => new Date(2026, 11, 21, h, m);
+  assert.strictEqual(L.guessOpen('bar', at(10)), true);
+  assert.strictEqual(L.guessOpen('bar', at(22)), false);
+  assert.strictEqual(L.guessOpen('restaurant', at(16)), false);
+  assert.strictEqual(L.guessOpen('restaurant', at(19)), true);
+  assert.strictEqual(L.guessOpen('pub', at(1, 30)), true);
+  assert.strictEqual(L.guessOpen('pub', at(3)), false);
+  assert.strictEqual(L.guessOpen('fuel', at(3)), null);
+});

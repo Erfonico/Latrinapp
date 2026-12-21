@@ -82,21 +82,32 @@
     };
   }
 
-  // Lo stato si ricalcola al massimo una volta al minuto per bagno.
+  // Aperto o chiuso: dagli orari di OpenStreetMap, altrimenti stimato dal tipo (guess).
+  // Si ricalcola al massimo una volta al minuto per bagno.
   function stateOf(t) {
-    if (!t.hours) return null;
     const minute = Math.floor(Date.now() / 60000);
     let c = hoursCache.get(t.id);
     if (!c) {
-      c = { parsed: Logic.parseHours(t.hours, t, window.opening_hours) };
+      c = { parsed: t.hours ? Logic.parseHours(t.hours, t, window.opening_hours) : null };
       hoursCache.set(t.id, c);
     }
-    if (c.minute !== minute) { c.minute = minute; c.state = Logic.openState(c.parsed, new Date()); }
+    if (c.minute !== minute) {
+      const now = new Date();
+      let open = Logic.openState(c.parsed, now), guess = false;
+      if (open === null && !t.own) {
+        open = Logic.guessOpen(t.place, now);
+        guess = open !== null;
+      }
+      c.minute = minute; c.state = { open, guess };
+    }
     return c.state;
   }
 
   const nameOf = (t) => t.name || (t.own ? T.publicToilet : T.places[t.place]);
-  const stateText = (open) => open === true ? T.open : open === false ? T.closed : T.unknown;
+  const stateText = ({ open, guess }) => open === null ? T.unknown
+    : open ? (guess ? T.maybeOpen : T.open) : (guess ? T.maybeClosed : T.closed);
+  // Il verde è solo per gli orari veri.
+  const stateClass = ({ open, guess }) => open === false ? 'no' : open && !guess ? 'yes' : '';
 
   // Scrive solo se il testo cambia.
   function write(el, text) { if (el.textContent !== text) el.textContent = text; }
@@ -124,18 +135,18 @@
     list = list.filter((e, i) => {
       const picked = e.t.id === chosen;
       if (i >= SHOWN && usable && !picked) return false;
-      e.open = stateOf(e.t);
+      Object.assign(e, stateOf(e.t));
       const first = !usable && e.open !== false;
       if (first) usable = true;
       return i < SHOWN || first || picked;
     });
     if (route && fix) {
       const d = Logic.distance(fix, route.dest);
-      list.unshift({ t: route.dest, d, open: stateOf(route.dest) });
+      list.unshift({ t: route.dest, d, ...stateOf(route.dest) });
       route.left = route.line ? Logic.along(fix, route.line).left : d;
     }
-    // Un bagno chiuso non viene mai scelto da solo come più vicino.
-    main = list.find((e) => e.t.id === chosen) || list.find((e) => e.open !== false) || null;
+    // Un bagno chiuso non viene mai scelto da solo; uno "probabilmente chiuso" solo se non c'è altro.
+    main = list.find((e) => e.t.id === chosen) || list.find((e) => e.open !== false) || list.find((e) => e.guess) || null;
 
     const ids = new Set(list.map((e) => e.t.id));
     for (const [id, b] of buttons) if (!ids.has(id)) { b.el.remove(); buttons.delete(id); }
@@ -146,9 +157,9 @@
       if (b.size !== size) { b.size = size; b.el.style.width = b.el.style.height = size + 'px'; }
       b.el.className = 'toilet ' + (isMain ? 'target' : 'other') + (e.open === false ? ' closed' : '');
       write(b.name, nameOf(e.t));
-      write(b.state, stateText(e.open));
-      b.state.className = e.open === true ? 'yes' : e.open === false ? 'no' : '';
-      b.el.setAttribute('aria-label', `${nameOf(e.t)}, ${stateText(e.open)}, ${Math.round(e.d)} ${T.metres}`);
+      write(b.state, stateText(e));
+      b.state.className = stateClass(e);
+      b.el.setAttribute('aria-label', `${nameOf(e.t)}, ${stateText(e)}, ${Math.round(e.d)} ${T.metres}`);
     }
     render();
   }
@@ -204,7 +215,7 @@
         icons.push(icon);
         b.el.style.transform = `translate3d(${icon.left}px, ${icon.top}px, 0)`;
         // Il nome si nasconde solo se finirebbe sopra un altro.
-        const label = { left: at.x - 55, right: at.x + 55, top: icon.bottom, bottom: icon.bottom + 32 };
+        const label = { left: at.x - 65, right: at.x + 65, top: icon.bottom, bottom: icon.bottom + 32 };
         const covered = !isMain && labels.some((q) => overlaps(q, label));
         b.label.style.visibility = covered ? 'hidden' : 'visible';
         if (!covered) labels.push(label);
@@ -220,6 +231,7 @@
     $('nearest').hidden = !chosen || !!route;
     $('go').hidden = !main || !map || !!route;
     $('stop').hidden = !route;
+    $('check').hidden = !main || main.t.own;
     $('recenter').hidden = manual === null && Math.abs(zoom - ZOOM) < 0.3;
     $('retry').hidden = !problem || !map;
     write($('distance'), main ? Math.round(route?.line ? route.left : main.d) + ' m' : '– m');
@@ -230,8 +242,8 @@
       : main.d <= 25 ? T.arrived : route ? (route.line ? T.follow : route.failed ? T.routeError : T.routing)
       : outside ? T.offMap : T.onMap);
     write($('name'), main ? nameOf(main.t) : 'Latrinapp');
-    write($('open'), main ? stateText(main.open) : '');
-    $('open').className = !main ? '' : main.open === true ? 'yes' : main.open === false ? 'no' : '';
+    write($('open'), main ? stateText(main) : '');
+    $('open').className = main ? stateClass(main) : '';
     const tags = !main ? [] : main.t.tags.map((k) => T[k]);
     if (main && main.t.own && main.t.hours) tags.push(T.hours + main.t.hours);
     write($('tags'), problem === 'download' ? `${T.download} (${errorCode})` : problem ? T[problem] : tags.join(' · '));
@@ -301,7 +313,7 @@
     if (!fix) return;
     for (const t of toilets) {
       const d = Logic.distance(fix, t);
-      if (d <= 50 && !alerted.has(t.id) && stateOf(t) !== false) {
+      if (d <= 50 && !alerted.has(t.id) && stateOf(t).open !== false) {
         // Un solo avviso per i bagni vicini tra loro.
         const already = toilets.some((o) => alerted.has(o.id) && Logic.distance(fix, o) <= 80);
         alerted.add(t.id);
@@ -463,6 +475,9 @@
     if (tween) wake(); else map.jumpTo({ zoom, bearing: heading });
     render();
   });
+  $('check').addEventListener('click', () => {
+    if (main) location.href = Logic.mapsUrl(nameOf(main.t), main.t);
+  });
   $('retry').addEventListener('click', () => refresh(true));
   $('settings').addEventListener('click', () => window.Android?.openSettings());
   function relayout() { measure(); radarKey = ''; if (tween) wake(); render(); }
@@ -473,7 +488,7 @@
 
   document.documentElement.lang = T === texts('it') ? 'it' : 'en';
   $('recenter').setAttribute('aria-label', T.recenter);
-  for (const id of ['go', 'stop', 'nearest', 'retry', 'settings']) $(id).textContent = T[id];
+  for (const id of ['go', 'check', 'stop', 'nearest', 'retry', 'settings']) $(id).textContent = T[id];
   update();
   // Ogni 15 secondi: nuovi dati se serve, e aperto/chiuso aggiornato.
   setInterval(() => { update(); refresh(false); }, 15000);

@@ -81,12 +81,30 @@
     return { index: best.index, point: best.point, off: distance(p, geo(best.point)), left };
   }
 
+  // Fasce tipiche, usate solo quando OpenStreetMap non dice gli orari.
+  // Minuti dalla mezzanotte; una fine oltre 1440 arriva al giorno dopo.
+  const h = (from, to) => [from * 60, to * 60];
+  const TYPICAL = { bar: [h(7, 20)], cafe: [h(7, 20)], restaurant: [h(12, 15), h(19, 23)],
+    fast_food: [h(11, 24)], pub: [h(17, 26)] };
+
+  // true o false secondo il tipo di locale; null se non si fanno stime.
+  function guessOpen(place, date) {
+    if (!TYPICAL[place]) return null;
+    const m = date.getHours() * 60 + date.getMinutes();
+    return TYPICAL[place].some(([from, to]) => (m >= from && m < to) || m + 1440 < to);
+  }
+
+  // Ricerca del locale su Google Maps, centrata sul punto.
+  function mapsUrl(name, at) {
+    return `https://www.google.com/maps/search/${encodeURIComponent(name)}/@${at.lat},${at.lon},18z`;
+  }
+
   // Più sei vicino, più l'icona è grande: 30 px da 800 m, 68 px sotto i 100 m.
   function iconSize(metres) {
     const k = Math.min(1, Math.max(0, (800 - metres) / 700));
     return Math.round(30 + 38 * k);
   }
 
-  const api = { distance, toToilet, parseHours, openState, along, iconSize };
+  const api = { distance, toToilet, parseHours, openState, guessOpen, mapsUrl, along, iconSize };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(this);

@@ -8,12 +8,13 @@ A radar-style Android app to find toilets near you, both public ones and those i
 - The map turns with you: the arrow always points where you are heading.
 - Only the toilets inside the visible map are shown; pinch to zoom out.
 - Rotate the map with two fingers; the recenter button goes back to following you.
+- **Check on Google Maps** passes the name and position of the place to Google Maps.
 - Press **Go** for a walking route, drawn as arrows moving towards the destination.
 - Vibrates when you are within 50 metres.
 - English and Italian, following the phone language.
 - No account, no ads.
 
-Opening hours come from OpenStreetMap and are often missing: those places show "Hours unknown". Public and school holidays are not taken into account.
+Opening hours come from OpenStreetMap and are often missing. In that case the app guesses from the type of venue and says "Probably open" or "Probably closed": bars and cafés 7-20, restaurants 12-15 and 19-23, fast food 11-24, pubs 17-2. It is only a guess; **Check on Google Maps** opens the place there. Public toilets and petrol stations without hours show "Hours unknown". Public and school holidays are not taken into account.
 
 ## Install
 

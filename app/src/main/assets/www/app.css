@@ -12,7 +12,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0B1614; col
 #kind { text-align: right; }
 #bottom { position: absolute; left: 14px; right: 14px; bottom: 8px; }
 #name { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
-#actions { display: flex; gap: 8px; }
+#actions { display: flex; flex-wrap: wrap; column-gap: 8px; }
 button { min-height: 44px; margin-top: 10px; padding: 0 18px; border: 0; border-radius: 22px;
   background: #7CFFB2; color: #062017; font: 700 15px system-ui, sans-serif; }
 [hidden] { display: none !important; }
@@ -24,13 +24,14 @@ button { min-height: 44px; margin-top: 10px; padding: 0 18px; border: 0; border-
 .toilet.other { opacity: .8; z-index: 1; }
 .toilet.target { z-index: 2; }
 .toilet.closed { background: #6F807A; }
+#check { background: #2D5046; color: #EAF7F0; }
 .toilet svg { width: 62%; height: 62%; fill: #241A00; }
 #open { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
 #open:empty { display: none; }
 #open, .label i { color: #9DB8AD; }
 #open.yes, .label i.yes { color: #7CFFB2; }
 #open.no, .label i.no { color: #FF8A80; }
-.label { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); width: 110px;
+.label { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); width: 130px;
   display: flex; flex-direction: column; align-items: center; color: #EAF7F0; font-size: 12px; line-height: 15px;
   text-shadow: 0 0 3px #0B1614, 0 0 3px #0B1614, 0 0 3px #0B1614; }
 .label b { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
