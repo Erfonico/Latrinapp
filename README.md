@@ -7,6 +7,7 @@ A radar-style Android app to find toilets near you, both public ones and those i
 - Each toilet shows the name of the place and whether it is open or closed. Closed ones are grey and are never picked as the nearest.
 - The map turns with you: the arrow always points where you are heading.
 - Only the toilets inside the visible map are shown; pinch to zoom out.
+- Rotate the map with two fingers; the recenter button goes back to following you.
 - Press **Go** for a walking route, drawn as arrows moving towards the destination.
 - Vibrates when you are within 50 metres.
 - English and Italian, following the phone language.

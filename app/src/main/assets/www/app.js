@@ -15,6 +15,7 @@
   let shown = null;           // posizione animata
   let heading = 0, shownHeading = 0, compass = null;
   let zoom = ZOOM;
+  let manual = null;          // rotazione scelta a mano; null = segue la direzione
   let tween = null, lastFixAt = 0, lastFrameAt = 0;
   let list = [];              // bagni entro 1 km, dal più vicino
   let route = null;           // percorso in corso: { dest, line, at, busy, failed, left }
@@ -157,7 +158,7 @@
     const zoom = map.getZoom();
     const { x, y } = layout.me;
     const key = [x, y, zoom.toFixed(3), shown.lat.toFixed(2)].join();
-    if (key === radarKey) return;
+    if (key === radarKey) return point();
     radarKey = key;
     const mpp = 40075016.686 * Math.cos(shown.lat * Math.PI / 180) / (512 * 2 ** zoom);
     let svg = '';
@@ -166,10 +167,16 @@
       svg += `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#7CFFB2" stroke-opacity=".3" stroke-width="1.5"/>` +
         `<text x="${x + 4}" y="${y + r - 5}" fill="#9DB8AD" font-size="11">${m} m</text>`;
     }
-    svg += `<path d="M${x} ${y}L${x - 75} ${y - 210}Q${x} ${y - 240} ${x + 75} ${y - 210}Z" fill="#7CFFB2" fill-opacity=".09"/>` +
+    svg += `<g id="me"><path d="M${x} ${y}L${x - 75} ${y - 210}Q${x} ${y - 240} ${x + 75} ${y - 210}Z" fill="#7CFFB2" fill-opacity=".09"/>` +
       `<circle cx="${x}" cy="${y}" r="32" fill="#7CFFB2" fill-opacity=".18"/>` +
-      `<path d="M${x} ${y - 28}L${x + 22} ${y + 22}L${x} ${y + 11}L${x - 22} ${y + 22}Z" fill="#7CFFB2" stroke="#062017" stroke-width="3" stroke-linejoin="round"/>`;
+      `<path d="M${x} ${y - 28}L${x + 22} ${y + 22}L${x} ${y + 11}L${x - 22} ${y + 22}Z" fill="#7CFFB2" stroke="#062017" stroke-width="3" stroke-linejoin="round"/></g>`;
     $('radar').innerHTML = svg;
+    point();
+  }
+
+  function point() {
+    const angle = manual === null ? 0 : shownHeading - manual;
+    $('me')?.setAttribute('transform', `rotate(${angle} ${layout.me.x} ${layout.me.y})`);
   }
 
   const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -213,6 +220,7 @@
     $('nearest').hidden = !chosen || !!route;
     $('go').hidden = !main || !map || !!route;
     $('stop').hidden = !route;
+    $('recenter').hidden = manual === null && Math.abs(zoom - ZOOM) < 0.3;
     $('retry').hidden = !problem || !map;
     write($('distance'), main ? Math.round(route?.line ? route.left : main.d) + ' m' : '– m');
     write($('kind'), !main ? '' : main.t.own ? T.publicToilet : T.toiletIn(T.places[main.t.place]));
@@ -358,7 +366,7 @@
     const turn = ((heading - shownHeading + 540) % 360) - 180;
     shownHeading = (shownHeading + turn * (1 - Math.exp(-dt / 180)) + 360) % 360;
     const { y } = layout.me;
-    map.jumpTo({ center: [shown.lon, shown.lat], bearing: shownHeading, zoom,
+    map.jumpTo({ center: [shown.lon, shown.lat], bearing: manual ?? shownHeading, zoom,
       padding: { top: Math.max(0, 2 * y - innerHeight), bottom: 0, left: 0, right: 0 } });
     if (k < 1 || Math.abs(turn) > 0.2) wake(); else lastFrameAt = 0;
   }
@@ -374,7 +382,7 @@
     wake();
   }
 
-  // Il pizzico è gestito qui: quello di MapLibre viene interrotto ogni volta che
+  // Pizzico e rotazione sono gestiti qui: quello di MapLibre viene interrotto ogni volta che
   // la mappa segue la posizione o la bussola.
   const fingers = new Map();
   let pinch = null;
@@ -382,18 +390,30 @@
     const [a, b] = [...fingers.values()];
     return Math.hypot(a.x - b.x, a.y - b.y);
   };
+  const twist = () => {
+    const [a, b] = [...fingers.values()];
+    return Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+  };
   addEventListener('pointerdown', (e) => {
     if (e.target.closest('#top, #bottom')) return;
     if (e.isPrimary) fingers.clear();
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    pinch = fingers.size === 2 ? { distance: spread(), zoom } : null;
+    pinch = fingers.size === 2 ? { distance: spread(), zoom, angle: twist(), bearing: null } : null;
   });
   addEventListener('pointermove', (e) => {
     if (!fingers.has(e.pointerId)) return;
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (!pinch || !map) return;
     zoom = Math.min(19, Math.max(13, pinch.zoom + Math.log2(spread() / pinch.distance)));
-    if (tween) wake(); else map.setZoom(zoom);
+    // La rotazione parte dopo 10 gradi, così un semplice pizzico non gira la mappa.
+    const turned = ((twist() - pinch.angle + 540) % 360) - 180;
+    if (pinch.bearing === null && Math.abs(turned) > 10) {
+      pinch.bearing = map.getBearing();
+      pinch.angle = twist();
+    } else if (pinch.bearing !== null) {
+      manual = (pinch.bearing - turned + 360) % 360;
+    }
+    if (tween) wake(); else map.jumpTo({ zoom, bearing: manual ?? map.getBearing() });
   });
   for (const type of ['pointerup', 'pointercancel']) {
     addEventListener(type, (e) => { fingers.delete(e.pointerId); pinch = null; });
@@ -438,6 +458,11 @@
     findRoute();
   });
   $('stop').addEventListener('click', () => { route = null; chosen = null; update(); });
+  $('recenter').addEventListener('click', () => {
+    manual = null; zoom = ZOOM;
+    if (tween) wake(); else map.jumpTo({ zoom, bearing: heading });
+    render();
+  });
   $('retry').addEventListener('click', () => refresh(true));
   $('settings').addEventListener('click', () => window.Android?.openSettings());
   function relayout() { measure(); radarKey = ''; if (tween) wake(); render(); }
@@ -447,6 +472,7 @@
   watcher.observe($('bottom'));
 
   document.documentElement.lang = T === texts('it') ? 'it' : 'en';
+  $('recenter').setAttribute('aria-label', T.recenter);
   for (const id of ['go', 'stop', 'nearest', 'retry', 'settings']) $(id).textContent = T[id];
   update();
   // Ogni 15 secondi: nuovi dati se serve, e aperto/chiuso aggiornato.

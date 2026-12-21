@@ -35,3 +35,7 @@ button { min-height: 44px; margin-top: 10px; padding: 0 18px; border: 0; border-
   text-shadow: 0 0 3px #0B1614, 0 0 3px #0B1614, 0 0 3px #0B1614; }
 .label b { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .label i { font-style: normal; font-size: 11px; }
+#recenter { position: absolute; right: 0; bottom: 100%; margin: 0 0 12px; width: 52px; height: 52px; padding: 13px;
+  border-radius: 50%; background: #13251F; }
+#recenter svg { width: 100%; height: 100%; fill: none; stroke: #7CFFB2; stroke-width: 2; stroke-linecap: round; }
+#recenter .dot { fill: #7CFFB2; }
