@@ -14,6 +14,7 @@
   let fix = null;             // ultima posizione GPS
   let shown = null;           // posizione animata
   let heading = 0, shownHeading = 0, compass = null;
+  let zoom = ZOOM;
   let tween = null, lastFixAt = 0, lastFrameAt = 0;
   let list = [];              // bagni entro 1 km, dal più vicino
   let main = null;
@@ -63,9 +64,7 @@
     map = new maplibregl.Map({ container: 'map', style, center: [12.5, 42], zoom: 5,
       attributionControl: false, dragPan: false, dragRotate: false, keyboard: false,
       doubleClickZoom: false, pitchWithRotate: false, touchPitch: false,
-      fadeDuration: 0, pixelRatio: Math.min(window.devicePixelRatio || 1, 2) });
-    map.touchZoomRotate.disableRotation();
-    map.touchZoomRotate.enable({ around: 'center' });
+      scrollZoom: false, touchZoomRotate: false, fadeDuration: 0, pixelRatio: Math.min(window.devicePixelRatio || 1, 2) });
     map.on('move', render);
   } catch (e) {
     problem = 'noMap';
@@ -270,7 +269,7 @@
     const turn = ((heading - shownHeading + 540) % 360) - 180;
     shownHeading = (shownHeading + turn * (1 - Math.exp(-dt / 180)) + 360) % 360;
     const { y } = layout.me;
-    map.jumpTo({ center: [shown.lon, shown.lat], bearing: shownHeading,
+    map.jumpTo({ center: [shown.lon, shown.lat], bearing: shownHeading, zoom,
       padding: { top: Math.max(0, 2 * y - innerHeight), bottom: 0, left: 0, right: 0 } });
     if (k < 1 || Math.abs(turn) > 0.2) wake(); else lastFrameAt = 0;
   }
@@ -281,9 +280,34 @@
     const jump = !shown || Logic.distance(shown, point) > 300;
     const duration = jump ? 1 : Math.min(1500, Math.max(300, now - lastFixAt));
     lastFixAt = now;
-    if (jump) { shown = point; if (map) map.setZoom(ZOOM); }
+    if (jump) { shown = point; if (map) map.setZoom(zoom); }
     tween = { from: shown, to: point, start: now, duration };
     wake();
+  }
+
+  // Il pizzico è gestito qui: quello di MapLibre viene interrotto ogni volta che
+  // la mappa segue la posizione o la bussola.
+  const fingers = new Map();
+  let pinch = null;
+  const spread = () => {
+    const [a, b] = [...fingers.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  addEventListener('pointerdown', (e) => {
+    if (e.target.closest('#top, #bottom')) return;
+    if (e.isPrimary) fingers.clear();
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pinch = fingers.size === 2 ? { distance: spread(), zoom } : null;
+  });
+  addEventListener('pointermove', (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!pinch || !map) return;
+    zoom = Math.min(19, Math.max(13.5, pinch.zoom + Math.log2(spread() / pinch.distance)));
+    if (tween) wake(); else map.setZoom(zoom);
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    addEventListener(type, (e) => { fingers.delete(e.pointerId); pinch = null; });
   }
 
   // In cammino vale la direzione del GPS, da fermi quella della bussola.
