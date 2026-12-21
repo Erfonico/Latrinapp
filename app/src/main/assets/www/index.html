@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Latrinapp</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map"></div>
+<svg id="radar" aria-hidden="true"></svg>
+<div id="icons"></div>
+
+<header id="top" class="card">
+  <div>
+    <div id="status" aria-live="polite">Cerco la tua posizione…</div>
+    <div id="distance">– m</div>
+  </div>
+  <div id="kind"></div>
+</header>
+
+<footer id="bottom">
+  <div id="details" class="card">
+    <div id="name">Latrinapp</div>
+    <div id="tags"></div>
+    <div id="actions">
+      <button id="nearest" hidden>Torna al più vicino</button>
+      <button id="retry" hidden>Riprova</button>
+      <button id="settings" hidden>Apri impostazioni</button>
+    </div>
+  </div>
+  <div id="credits"><a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://openmaptiles.org">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></div>
+</footer>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

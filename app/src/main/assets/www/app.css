@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0B1614; color: #EAF7F0;
+  font-family: system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+#map, #radar, #icons { position: absolute; inset: 0; width: 100%; height: 100%; }
+#radar, #icons { pointer-events: none; }
+.card { background: #13251F; border-radius: 20px; padding: 14px 18px; }
+#top { position: absolute; left: 14px; right: 14px; top: 12px; display: flex;
+  justify-content: space-between; align-items: center; gap: 12px; }
+#status, #kind, #tags { font-size: 14px; color: #9DB8AD; }
+#distance { font-size: 32px; font-weight: 700; }
+#kind { text-align: right; }
+#bottom { position: absolute; left: 14px; right: 14px; bottom: 8px; }
+#name { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
+#actions { display: flex; gap: 8px; }
+button { min-height: 44px; margin-top: 10px; padding: 0 18px; border: 0; border-radius: 22px;
+  background: #7CFFB2; color: #062017; font: 700 15px system-ui, sans-serif; }
+[hidden] { display: none !important; }
+#credits { font-size: 11px; color: #9DB8AD; text-align: center; padding-top: 6px; }
+#credits a { color: #9DB8AD; }
+.toilet { position: absolute; padding: 0; margin: 0; min-height: 0; border-radius: 50%;
+  background: #FFC53D; pointer-events: auto; display: flex; align-items: center; justify-content: center; }
+.toilet.target { box-shadow: 0 0 0 8px rgba(255,197,61,.25); }
+.toilet.other { opacity: .65; }
+.toilet svg { width: 62%; height: 62%; fill: #241A00; }
