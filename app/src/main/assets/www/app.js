@@ -16,6 +16,7 @@
   let heading = 0, shownHeading = 0, compass = null;
   let zoom = ZOOM;
   let manual = null;          // rotazione scelta a mano; null = segue la direzione
+  let look = null;            // punto guardato dopo aver spostato la mappa; null = segue te
   let tween = null, lastFixAt = 0, lastFrameAt = 0;
   let list = [];              // bagni entro 1 km, dal più vicino
   let route = null;           // percorso in corso: { dest, line, at, busy, failed, left }
@@ -164,10 +165,16 @@
     render();
   }
 
+  // Dove sei tu sullo schermo.
+  function here() {
+    const p = map.project([shown.lon, shown.lat]);
+    return { x: Math.round(p.x * 2) / 2, y: Math.round(p.y * 2) / 2 };
+  }
+
   // Cerchi a 50, 100 e 150 metri, fascio e freccia: si ridisegnano solo se cambiano.
   function radar() {
     const zoom = map.getZoom();
-    const { x, y } = layout.me;
+    const { x, y } = here();
     const key = [x, y, zoom.toFixed(3), shown.lat.toFixed(2)].join();
     if (key === radarKey) return point();
     radarKey = key;
@@ -187,7 +194,8 @@
 
   function point() {
     const angle = manual === null ? 0 : shownHeading - manual;
-    $('me')?.setAttribute('transform', `rotate(${angle} ${layout.me.x} ${layout.me.y})`);
+    const { x, y } = here();
+    $('me')?.setAttribute('transform', `rotate(${angle} ${x} ${y})`);
   }
 
   const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -232,7 +240,7 @@
     $('go').hidden = !main || !map || !!route;
     $('stop').hidden = !route;
     $('check').hidden = !main || main.t.own;
-    $('recenter').hidden = manual === null && Math.abs(zoom - ZOOM) < 0.3;
+    $('recenter').hidden = manual === null && !look && Math.abs(zoom - ZOOM) < 0.3;
     $('retry').hidden = !problem || !map;
     write($('distance'), main ? Math.round(route?.line ? route.left : main.d) + ' m' : '– m');
     write($('kind'), !main ? '' : main.t.own ? T.publicToilet : T.toiletIn(T.places[main.t.place]));
@@ -378,7 +386,7 @@
     const turn = ((heading - shownHeading + 540) % 360) - 180;
     shownHeading = (shownHeading + turn * (1 - Math.exp(-dt / 180)) + 360) % 360;
     const { y } = layout.me;
-    map.jumpTo({ center: [shown.lon, shown.lat], bearing: manual ?? shownHeading, zoom,
+    map.jumpTo({ center: look ?? [shown.lon, shown.lat], bearing: manual ?? shownHeading, zoom,
       padding: { top: Math.max(0, 2 * y - innerHeight), bottom: 0, left: 0, right: 0 } });
     if (k < 1 || Math.abs(turn) > 0.2) wake(); else lastFrameAt = 0;
   }
@@ -394,7 +402,7 @@
     wake();
   }
 
-  // Pizzico e rotazione sono gestiti qui: quello di MapLibre viene interrotto ogni volta che
+  // Pizzico, rotazione e spostamento sono gestiti qui: quello di MapLibre viene interrotto ogni volta che
   // la mappa segue la posizione o la bussola.
   const fingers = new Map();
   let pinch = null;
@@ -406,11 +414,15 @@
     const [a, b] = [...fingers.values()];
     return Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
   };
+  const middle = () => {
+    const [a, b] = [...fingers.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
   addEventListener('pointerdown', (e) => {
     if (e.target.closest('#top, #bottom')) return;
     if (e.isPrimary) fingers.clear();
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    pinch = fingers.size === 2 ? { distance: spread(), zoom, angle: twist(), bearing: null } : null;
+    pinch = fingers.size === 2 ? { distance: spread(), zoom, angle: twist(), bearing: null, middle: middle(), moving: false } : null;
   });
   addEventListener('pointermove', (e) => {
     if (!fingers.has(e.pointerId)) return;
@@ -425,7 +437,18 @@
     } else if (pinch.bearing !== null) {
       manual = (pinch.bearing - turned + 360) % 360;
     }
-    if (tween) wake(); else map.jumpTo({ zoom, bearing: manual ?? map.getBearing() });
+    map.jumpTo({ zoom, bearing: manual ?? map.getBearing() });
+    // Anche lo spostamento ha una soglia; dopo, la mappa resta dove la lasci.
+    const now = middle();
+    const dx = now.x - pinch.middle.x, dy = now.y - pinch.middle.y;
+    if (!pinch.moving && Math.hypot(dx, dy) > 14) pinch.moving = true;
+    if (pinch.moving) {
+      map.panBy([-dx, -dy], { duration: 0 });
+      pinch.middle = now;
+      look = map.getCenter();
+      manual ??= map.getBearing();
+    }
+    if (tween) wake();
   });
   for (const type of ['pointerup', 'pointercancel']) {
     addEventListener(type, (e) => { fingers.delete(e.pointerId); pinch = null; });
@@ -471,7 +494,7 @@
   });
   $('stop').addEventListener('click', () => { route = null; chosen = null; update(); });
   $('recenter').addEventListener('click', () => {
-    manual = null; zoom = ZOOM;
+    manual = null; look = null; zoom = ZOOM;
     if (tween) wake(); else map.jumpTo({ zoom, bearing: heading });
     render();
   });
