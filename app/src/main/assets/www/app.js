@@ -402,10 +402,12 @@
     wake();
   }
 
-  // Pizzico, rotazione e spostamento sono gestiti qui: quello di MapLibre viene interrotto ogni volta che
+  // Spostamento (un dito), pizzico e rotazione (due dita) sono gestiti qui: quello di MapLibre viene interrotto ogni volta che
   // la mappa segue la posizione o la bussola.
   const fingers = new Map();
-  let pinch = null;
+  let pinch = null, drag = null;
+  // Con un dito solo si sposta la mappa.
+  const rest = () => (fingers.size === 1 ? { ...[...fingers.values()][0], moving: false } : null);
   const spread = () => {
     const [a, b] = [...fingers.values()];
     return Math.hypot(a.x - b.x, a.y - b.y);
@@ -414,20 +416,29 @@
     const [a, b] = [...fingers.values()];
     return Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
   };
-  const middle = () => {
-    const [a, b] = [...fingers.values()];
-    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  };
   addEventListener('pointerdown', (e) => {
     if (e.target.closest('#top, #bottom')) return;
     if (e.isPrimary) fingers.clear();
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    pinch = fingers.size === 2 ? { distance: spread(), zoom, angle: twist(), bearing: null, middle: middle(), moving: false } : null;
+    pinch = fingers.size === 2 ? { distance: spread(), zoom, angle: twist(), bearing: null } : null;
+    drag = rest();
   });
   addEventListener('pointermove', (e) => {
     if (!fingers.has(e.pointerId)) return;
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (!pinch || !map) return;
+    if (!map) return;
+    if (drag) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      // Sotto questa soglia è un tocco, non uno spostamento.
+      if (!drag.moving && Math.hypot(dx, dy) < 10) return;
+      map.panBy([-dx, -dy], { duration: 0 });
+      drag = { x: e.clientX, y: e.clientY, moving: true };
+      look = map.getCenter();
+      manual ??= map.getBearing();
+      if (tween) wake();
+      return;
+    }
+    if (!pinch) return;
     zoom = Math.min(19, Math.max(13, pinch.zoom + Math.log2(spread() / pinch.distance)));
     // La rotazione parte dopo 10 gradi, così un semplice pizzico non gira la mappa.
     const turned = ((twist() - pinch.angle + 540) % 360) - 180;
@@ -438,20 +449,10 @@
       manual = (pinch.bearing - turned + 360) % 360;
     }
     map.jumpTo({ zoom, bearing: manual ?? map.getBearing() });
-    // Anche lo spostamento ha una soglia; dopo, la mappa resta dove la lasci.
-    const now = middle();
-    const dx = now.x - pinch.middle.x, dy = now.y - pinch.middle.y;
-    if (!pinch.moving && Math.hypot(dx, dy) > 14) pinch.moving = true;
-    if (pinch.moving) {
-      map.panBy([-dx, -dy], { duration: 0 });
-      pinch.middle = now;
-      look = map.getCenter();
-      manual ??= map.getBearing();
-    }
     if (tween) wake();
   });
   for (const type of ['pointerup', 'pointercancel']) {
-    addEventListener(type, (e) => { fingers.delete(e.pointerId); pinch = null; });
+    addEventListener(type, (e) => { fingers.delete(e.pointerId); pinch = null; drag = rest(); });
   }
 
   // In cammino vale la direzione del GPS, da fermi quella della bussola.
