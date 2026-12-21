@@ -12,7 +12,7 @@
       open: 'Aperto', closed: 'Chiuso', unknown: 'Orari sconosciuti',
       publicToilet: 'Bagno pubblico', toiletIn: (p) => 'Bagno in ' + p.toLowerCase(),
       free: 'Gratis', paid: 'A pagamento', wheelchair: 'Accessibile in carrozzina',
-      customers: 'Solo clienti', askCustomers: 'Forse solo clienti: chiedi', hours: 'Orari: ',
+      customers: 'Solo clienti', askCustomers: 'Forse solo clienti: chiedi', unconfirmed: 'Bagno non confermato: chiedi', hours: 'Orari: ',
       places: { bar: 'Bar', cafe: 'Caffè', restaurant: 'Ristorante', fast_food: 'Fast food', pub: 'Pub',
         fuel: 'Distributore', library: 'Biblioteca', station: 'Stazione', mall: 'Centro commerciale',
         supermarket: 'Supermercato', museum: 'Museo', other: 'Locale' }
@@ -28,7 +28,7 @@
       open: 'Open', closed: 'Closed', unknown: 'Hours unknown',
       publicToilet: 'Public toilet', toiletIn: (p) => 'Toilet in ' + p.toLowerCase(),
       free: 'Free', paid: 'Paid', wheelchair: 'Wheelchair accessible',
-      customers: 'Customers only', askCustomers: 'May be customers only: ask', hours: 'Hours: ',
+      customers: 'Customers only', askCustomers: 'May be customers only: ask', unconfirmed: 'Toilet not confirmed: ask', hours: 'Hours: ',
       places: { bar: 'Bar', cafe: 'Café', restaurant: 'Restaurant', fast_food: 'Fast food', pub: 'Pub',
         fuel: 'Petrol station', library: 'Library', station: 'Station', mall: 'Shopping centre',
         supermarket: 'Supermarket', museum: 'Museum', other: 'Venue' }

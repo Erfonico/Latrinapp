@@ -14,6 +14,8 @@ test('bagni privati esclusi, locali inclusi', () => {
   const bar = L.toToilet(el({ amenity: 'bar', toilets: 'yes' }));
   assert.strictEqual(bar.place, 'bar');
   assert.ok(bar.tags.includes('askCustomers'));
+  assert.ok(L.toToilet(el({ amenity: 'bar' })).tags.includes('unconfirmed'));
+  assert.strictEqual(L.toToilet(el({ amenity: 'bar', toilets: 'no' })), null);
 });
 
 test('icona fuori mappa fermata sul bordo, nella stessa direzione', () => {

@@ -4,6 +4,7 @@
   const RADIUS = 1000;        // distanza massima mostrata
   const FETCH = 1200;         // si scarica un po' di più...
   const REFETCH = 200;        // ...così dopo 200 m il chilometro è ancora coperto
+  const SHOWN = 60;           // icone al massimo: in centro i locali sono centinaia
   const T = texts(navigator.language);
   const SERVERS = 3;          // gli indirizzi stanno in MainActivity
   const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="2" width="5" height="9" rx="1"/><path d="M4.5 12H20c0 4-2.6 6.4-5.8 7l.8 3H8l.8-3.6C6 17 4.5 14.8 4.5 12z"/></svg>';
@@ -26,7 +27,7 @@
   const buttons = new Map();  // riusati, così un tocco non va perso durante i ridisegni
 
   try {
-    const c = JSON.parse(localStorage.getItem('toilets2'));
+    const c = JSON.parse(localStorage.getItem('toilets3'));
     if (c) { toilets = c.toilets; fetchedAt = c.at; }
   } catch (e) { /* cache assente o rovinata */ }
 
@@ -79,14 +80,17 @@
     };
   }
 
+  // Lo stato si ricalcola al massimo una volta al minuto per bagno.
   function stateOf(t) {
     if (!t.hours) return null;
-    let parsed = hoursCache.get(t.id);
-    if (parsed === undefined) {
-      parsed = Logic.parseHours(t.hours, t, window.opening_hours);
-      hoursCache.set(t.id, parsed);
+    const minute = Math.floor(Date.now() / 60000);
+    let c = hoursCache.get(t.id);
+    if (!c) {
+      c = { parsed: Logic.parseHours(t.hours, t, window.opening_hours) };
+      hoursCache.set(t.id, c);
     }
-    return Logic.openState(parsed, new Date());
+    if (c.minute !== minute) { c.minute = minute; c.state = Logic.openState(c.parsed, new Date()); }
+    return c.state;
   }
 
   const nameOf = (t) => t.name || (t.own ? T.publicToilet : T.places[t.place]);
@@ -113,7 +117,16 @@
     list = !fix ? [] : toilets.map((t) => ({ t, d: Logic.distance(fix, t) }))
       .filter((e) => e.d <= RADIUS)
       .sort((a, b) => a.d - b.d);
-    for (const e of list) e.open = stateOf(e.t);
+    // Si tengono i più vicini, più il primo utilizzabile e quello scelto.
+    let usable = false;
+    list = list.filter((e, i) => {
+      const picked = e.t.id === chosen;
+      if (i >= SHOWN && usable && !picked) return false;
+      e.open = stateOf(e.t);
+      const first = !usable && e.open !== false;
+      if (first) usable = true;
+      return i < SHOWN || first || picked;
+    });
     // Un bagno chiuso non viene mai scelto da solo come più vicino.
     main = list.find((e) => e.t.id === chosen) || list.find((e) => e.open !== false) || null;
 
@@ -222,7 +235,7 @@
 
   async function ask(radius, at) {
     const around = `(around:${radius},${at.lat},${at.lon})`;
-    const query = `[out:json][timeout:20];(nwr["amenity"="toilets"]${around};nwr["toilets"="yes"]${around};);out center 400;`;
+    const query = `[out:json][timeout:20];(nwr["amenity"="toilets"]${around};nwr["toilets"="yes"]${around};nwr["amenity"~"^(bar|cafe|restaurant|fast_food|pub|fuel)$"]${around};);out center 2000;`;
     const errors = [];
     let empty = null;
     for (let server = 0; server < SERVERS; server++) {
@@ -254,7 +267,7 @@
     try {
       toilets = await ask(FETCH, at); fetchedAt = at;
       hoursCache.clear();
-      try { localStorage.setItem('toilets2', JSON.stringify({ toilets, at })); } catch (e) { /* pieno */ }
+      try { localStorage.setItem('toilets3', JSON.stringify({ toilets, at })); } catch (e) { /* pieno */ }
     } catch (e) {
       problem = 'download';
       errorCode = e.message.slice(0, 80);

@@ -3,6 +3,7 @@
 A radar-style Android app to find toilets near you, both public ones and those in bars and other venues.
 
 - Shows toilets within 1 km (straight-line distance).
+- Also lists bars, cafés, restaurants, fast food places, pubs and petrol stations with no toilet information, marked "Toilet not confirmed: ask".
 - Each toilet shows the name of the place and whether it is open or closed. Closed ones are grey and are never picked as the nearest.
 - The map turns with you: the arrow always points where you are heading.
 - Toilets off the screen stay on its edge and grow as you get closer.

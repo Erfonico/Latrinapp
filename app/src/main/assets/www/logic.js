@@ -20,7 +20,7 @@
     if (lat == null || lon == null) return null;
     const own = t.amenity === 'toilets';
     const access = own ? t.access : t['toilets:access'];
-    if (access === 'private' || access === 'no') return null;
+    if (access === 'private' || access === 'no' || (!own && t.toilets === 'no')) return null;
     const place = [t.amenity, t.shop, t.tourism, t.railway].find((v) => PLACES.includes(v)) || 'other';
     const tags = [];
     const fee = own ? t.fee : t['toilets:fee'];
@@ -28,7 +28,9 @@
     if (fee === 'yes') tags.push('paid');
     if ((own ? t.wheelchair : t['toilets:wheelchair']) === 'yes') tags.push('wheelchair');
     if (access === 'customers') tags.push('customers');
-    else if (!own && access !== 'yes') tags.push('askCustomers');
+    // Bar e simili senza il dato "toilets=yes": il bagno è probabile ma non certo.
+    if (!own && t.toilets !== 'yes') tags.push('unconfirmed');
+    else if (!own && access !== 'yes' && access !== 'customers') tags.push('askCustomers');
     const hours = (own ? t.opening_hours : t['toilets:opening_hours'] || t.opening_hours) || null;
     return { id: el.type + el.id, lat, lon, own, place, tags, hours, name: t.name || null };
   }
