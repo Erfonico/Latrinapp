@@ -17,8 +17,20 @@ button { min-height: 44px; margin-top: 10px; padding: 0 18px; border: 0; border-
 [hidden] { display: none !important; }
 #credits { font-size: 11px; color: #9DB8AD; text-align: center; padding-top: 6px; }
 #credits a { color: #9DB8AD; }
-.toilet { position: absolute; padding: 0; margin: 0; min-height: 0; border-radius: 50%;
+.toilet { position: absolute; left: 0; top: 0; will-change: transform; padding: 0; margin: 0; min-height: 0; border-radius: 50%;
   background: #FFC53D; pointer-events: auto; display: flex; align-items: center; justify-content: center; }
 .toilet.target { box-shadow: 0 0 0 8px rgba(255,197,61,.25); }
-.toilet.other { opacity: .65; }
+.toilet.other { opacity: .8; z-index: 1; }
+.toilet.target { z-index: 2; }
+.toilet.closed { background: #6F807A; }
 .toilet svg { width: 62%; height: 62%; fill: #241A00; }
+#open { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+#open:empty { display: none; }
+#open, .label i { color: #9DB8AD; }
+#open.yes, .label i.yes { color: #7CFFB2; }
+#open.no, .label i.no { color: #FF8A80; }
+.label { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); width: 110px;
+  display: flex; flex-direction: column; align-items: center; color: #EAF7F0; font-size: 12px; line-height: 15px;
+  text-shadow: 0 0 3px #0B1614, 0 0 3px #0B1614, 0 0 3px #0B1614; }
+.label b { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.label i { font-style: normal; font-size: 11px; }

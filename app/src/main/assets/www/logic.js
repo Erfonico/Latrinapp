@@ -9,11 +9,11 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   }
 
-  const KINDS = { bar: 'Bar', cafe: 'Caffè', restaurant: 'Ristorante', fast_food: 'Fast food',
-    pub: 'Pub', fuel: 'Distributore', library: 'Biblioteca', station: 'Stazione',
-    mall: 'Centro commerciale', supermarket: 'Supermercato', museum: 'Museo' };
+  const PLACES = ['bar', 'cafe', 'restaurant', 'fast_food', 'pub', 'fuel', 'library', 'station',
+    'mall', 'supermarket', 'museum'];
 
   // Da un elemento Overpass a un bagno; null se è privato o senza coordinate.
+  // Non contiene testi tradotti: quelli si scelgono quando si disegna.
   function toToilet(el) {
     const t = el.tags || {};
     const lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon;
@@ -21,18 +21,40 @@
     const own = t.amenity === 'toilets';
     const access = own ? t.access : t['toilets:access'];
     if (access === 'private' || access === 'no') return null;
-    const place = KINDS[t.amenity] || KINDS[t.shop] || KINDS[t.tourism] || KINDS[t.railway] || 'Locale';
+    const place = [t.amenity, t.shop, t.tourism, t.railway].find((v) => PLACES.includes(v)) || 'other';
     const tags = [];
     const fee = own ? t.fee : t['toilets:fee'];
-    if (fee === 'no') tags.push('Gratis');
-    if (fee === 'yes') tags.push('A pagamento');
-    if ((own ? t.wheelchair : t['toilets:wheelchair']) === 'yes') tags.push('Accessibile in carrozzina');
-    if (access === 'customers') tags.push('Solo clienti');
-    else if (!own && access !== 'yes') tags.push('Forse solo clienti: chiedi');
-    if (own && t.opening_hours) tags.push('Orari: ' + t.opening_hours);
-    return { id: el.type + el.id, lat, lon, own,
-      name: t.name || (own ? 'Bagno pubblico' : place),
-      kind: own ? 'Bagno pubblico' : 'Bagno in ' + place.toLowerCase(), tags };
+    if (fee === 'no') tags.push('free');
+    if (fee === 'yes') tags.push('paid');
+    if ((own ? t.wheelchair : t['toilets:wheelchair']) === 'yes') tags.push('wheelchair');
+    if (access === 'customers') tags.push('customers');
+    else if (!own && access !== 'yes') tags.push('askCustomers');
+    const hours = (own ? t.opening_hours : t['toilets:opening_hours'] || t.opening_hours) || null;
+    return { id: el.type + el.id, lat, lon, own, place, tags, hours, name: t.name || null };
+  }
+
+  // Toglie festivi e vacanze scolastiche, che richiedono di sapere il paese.
+  function withoutHolidays(hours) {
+    return hours.split(';')
+      .map((r) => r.trim().replace(/\b(PH|SH)\s*,\s*|\s*,\s*(PH|SH)\b/g, ''))
+      .filter((r) => r && !/^(PH|SH)\b/.test(r))
+      .join('; ');
+  }
+
+  // Lettore degli orari OpenStreetMap; null se il testo non è comprensibile.
+  function parseHours(hours, at, OpeningHours) {
+    const where = { lat: at.lat, lon: at.lon };
+    for (const text of [hours, withoutHolidays(hours)]) {
+      if (!text) continue;
+      try { return new OpeningHours(text, where); } catch (e) { /* si prova senza festivi */ }
+    }
+    return null;
+  }
+
+  // true aperto, false chiuso, null non si sa.
+  function openState(parsed, date) {
+    if (!parsed || parsed.getUnknown(date)) return null;
+    return parsed.getState(date);
   }
 
   // Punto sul bordo del riquadro, sulla linea che va da "from" verso "to".
@@ -52,6 +74,6 @@
     return Math.round(30 + 38 * k);
   }
 
-  const api = { distance, toToilet, clampToBox, iconSize };
+  const api = { distance, toToilet, parseHours, openState, clampToBox, iconSize };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(this);

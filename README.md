@@ -1,41 +1,46 @@
 # Latrinapp
 
-App Android a forma di radar per trovare i bagni vicini: pubblici e nei locali.
+A radar-style Android app to find toilets near you, both public ones and those in bars and other venues.
 
-- La mappa gira con te: la freccia punta sempre nella direzione in cui vai.
-- I bagni fuori dallo schermo compaiono sul bordo e crescono mentre ti avvicini.
-- Vibrazione quando sei entro 50 metri.
-- Nessun percorso disegnato, nessun account, nessuna pubblicità.
+- Shows toilets within 1 km (straight-line distance).
+- Each toilet shows the name of the place and whether it is open or closed. Closed ones are grey and are never picked as the nearest.
+- The map turns with you: the arrow always points where you are heading.
+- Toilets off the screen stay on its edge and grow as you get closer.
+- Vibrates when you are within 50 metres.
+- English and Italian, following the phone language.
+- No route drawn, no account, no ads.
 
-## Installazione
+Opening hours come from OpenStreetMap and are often missing: those places show "Hours unknown". Public and school holidays are not taken into account.
 
-Scarica l'APK dalla pagina [Releases](https://github.com/Erfonico/Latrinapp/releases) e aprilo sul telefono (Android 7.0 o successivo).
+## Install
+
+Download the APK from the [Releases](https://github.com/Erfonico/Latrinapp/releases) page and open it on your phone (Android 7.0 or later).
 
 ## Privacy
 
-L'app non ha un proprio server. Per funzionare invia la tua posizione approssimata alla zona mappa richiesta a [OpenFreeMap](https://openfreemap.org) e le coordinate di ricerca ai server Overpass (`overpass-api.de`, `overpass.private.coffee`). La posizione è usata solo con l'app aperta.
+The app has no server of its own. To work, it requests the map area around you from [OpenFreeMap](https://openfreemap.org) and sends the search coordinates to the Overpass servers (`overpass-api.de`, `overpass.private.coffee`). Your location is used only while the app is open.
 
-## Sviluppo
+## Development
 
 ```sh
 npm ci && npm run vendor
 node --test tools/logic.test.js
-gradle assembleRelease   # serve l'Android SDK
+gradle assembleRelease   # requires the Android SDK
 ```
 
-A ogni push su `main` GitHub Actions compila l'APK. Per pubblicare una nuova release aumenta `versionCode` e `versionName` in `app/build.gradle`.
+GitHub Actions builds the APK on every push to `main`. To publish a new release, increase `versionCode` and `versionName` in `app/build.gradle`.
 
-### Chiave di firma
+### Signing key
 
-Senza chiave l'APK è firmato con una chiave di debug che cambia a ogni compilazione: per aggiornare l'app bisogna prima disinstallarla. Per risolvere, crea una chiave una volta sola:
+Without a key, the APK is signed with a debug key that changes at every build, so you have to uninstall the app before updating it. To fix this, create a key once:
 
 ```sh
 keytool -genkeypair -v -keystore latrinapp.jks -alias latrinapp -keyalg RSA -keysize 2048 -validity 10000
 base64 -w0 latrinapp.jks
 ```
 
-e aggiungi nei *Settings → Secrets and variables → Actions* del repository: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Conserva il file `.jks` e non caricarlo nel repository.
+and add `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` under *Settings → Secrets and variables → Actions* in the repository. Keep the `.jks` file and do not upload it to the repository.
 
-## Licenze
+## Licenses
 
-Codice: [MIT](LICENSE). Mappa: [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause). Dati: © [collaboratori di OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL), riquadri OpenFreeMap © OpenMapTiles.
+Code: [MIT](LICENSE). Map: [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause). Opening hours: [opening_hours.js](https://github.com/opening-hours/opening_hours.js) (LGPL-3.0) and [SunCalc](https://github.com/mourner/suncalc) (BSD-2-Clause). Data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL), OpenFreeMap tiles © OpenMapTiles.

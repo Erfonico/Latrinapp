@@ -1,8 +1,13 @@
 {
   "name": "latrinapp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "license": "MIT",
-  "dependencies": { "maplibre-gl": "^5" },
-  "scripts": { "vendor": "node tools/vendor.js" }
+  "dependencies": {
+    "maplibre-gl": "^5",
+    "opening_hours": "^3.16.0"
+  },
+  "scripts": {
+    "vendor": "node tools/vendor.js"
+  }
 }

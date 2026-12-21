@@ -1,6 +1,10 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const ZOOM = 16.5;
+  const RADIUS = 1000;        // distanza massima mostrata
+  const FETCH = 1200;         // si scarica un po' di più...
+  const REFETCH = 200;        // ...così dopo 200 m il chilometro è ancora coperto
+  const T = texts(navigator.language);
   const SERVERS = ['https://overpass-api.de/api/interpreter',
     'https://overpass.private.coffee/api/interpreter'];
   const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="2" width="5" height="9" rx="1"/><path d="M4.5 12H20c0 4-2.6 6.4-5.8 7l.8 3H8l.8-3.6C6 17 4.5 14.8 4.5 12z"/></svg>';
@@ -10,13 +14,19 @@
   let fix = null;             // ultima posizione GPS
   let shown = null;           // posizione animata
   let heading = 0, shownHeading = 0, compass = null;
+  let tween = null, lastFixAt = 0, lastFrameAt = 0;
+  let list = [];              // bagni entro 1 km, dal più vicino
+  let main = null;
+  let gpsStatus = '';
+  let layout = null, radarKey = '';
+  const hoursCache = new Map();
   let toilets = [];
   let fetchedAt = null, lastTry = 0, loading = false, problem = '';
   let alerted = new Set();
   const buttons = new Map();  // riusati, così un tocco non va perso durante i ridisegni
 
   try {
-    const c = JSON.parse(localStorage.getItem('toilets'));
+    const c = JSON.parse(localStorage.getItem('toilets2'));
     if (c) { toilets = c.toilets; fetchedAt = c.at; }
   } catch (e) { /* cache assente o rovinata */ }
 
@@ -52,86 +62,150 @@
   try {
     map = new maplibregl.Map({ container: 'map', style, center: [12.5, 42], zoom: 5,
       attributionControl: false, dragPan: false, dragRotate: false, keyboard: false,
-      doubleClickZoom: false, pitchWithRotate: false, touchPitch: false });
+      doubleClickZoom: false, pitchWithRotate: false, touchPitch: false,
+      fadeDuration: 0, pixelRatio: Math.min(window.devicePixelRatio || 1, 2) });
     map.touchZoomRotate.disableRotation();
     map.touchZoomRotate.enable({ around: 'center' });
-    map.on('move', draw);
+    map.on('move', render);
   } catch (e) {
-    problem = 'Questo telefono non riesce a disegnare la mappa.';
+    problem = 'noMap';
   }
 
-  function userPoint() {
+  // Le misure dello schermo si leggono solo quando cambiano, non a ogni fotogramma.
+  function measure() {
     const top = $('top').getBoundingClientRect().bottom;
     const bottom = $('bottom').getBoundingClientRect().top;
-    return { x: innerWidth / 2, y: Math.max(innerHeight / 2, top + (bottom - top) * 0.68) };
+    layout = {
+      me: { x: innerWidth / 2, y: Math.max(innerHeight / 2, top + (bottom - top) * 0.68) },
+      box: { left: 60, right: innerWidth - 60, top: top + 44, bottom: bottom - 70 }
+    };
   }
 
-  function draw() {
-    const me = userPoint();
-    const top = $('top').getBoundingClientRect().bottom;
-    const bottom = $('bottom').getBoundingClientRect().top;
-    const box = { left: 40, right: innerWidth - 40, top: top + 44, bottom: bottom - 40 };
-    if (!map || !shown) { $('radar').textContent = ''; return; }
+  function stateOf(t) {
+    if (!t.hours) return null;
+    let parsed = hoursCache.get(t.id);
+    if (parsed === undefined) {
+      parsed = Logic.parseHours(t.hours, t, window.opening_hours);
+      hoursCache.set(t.id, parsed);
+    }
+    return Logic.openState(parsed, new Date());
+  }
 
-    // Cerchi a 50, 100 e 150 metri, fascio e freccia.
+  const nameOf = (t) => t.name || (t.own ? T.publicToilet : T.places[t.place]);
+  const stateText = (open) => open === true ? T.open : open === false ? T.closed : T.unknown;
+
+  // Scrive solo se il testo cambia.
+  function write(el, text) { if (el.textContent !== text) el.textContent = text; }
+
+  function buttonFor(t) {
+    let b = buttons.get(t.id);
+    if (b) return b;
+    const el = document.createElement('button');
+    el.dataset.id = t.id;
+    el.hidden = true;
+    el.innerHTML = ICON + '<span class="label"><b></b><i></i></span>';
+    $('icons').appendChild(el);
+    b = { el, label: el.querySelector('.label'), name: el.querySelector('b'), state: el.querySelector('i'), size: 0 };
+    buttons.set(t.id, b);
+    return b;
+  }
+
+  // Ricalcola elenco, stato e schede: quando cambiano posizione, dati o ora.
+  function update() {
+    list = !fix ? [] : toilets.map((t) => ({ t, d: Logic.distance(fix, t) }))
+      .filter((e) => e.d <= RADIUS)
+      .sort((a, b) => a.d - b.d);
+    for (const e of list) e.open = stateOf(e.t);
+    // Un bagno chiuso non viene mai scelto da solo come più vicino.
+    main = list.find((e) => e.t.id === chosen) || list.find((e) => e.open !== false) || null;
+
+    const ids = new Set(list.map((e) => e.t.id));
+    for (const [id, b] of buttons) if (!ids.has(id)) { b.el.remove(); buttons.delete(id); }
+    for (const e of list) {
+      const b = buttonFor(e.t);
+      const isMain = e === main;
+      const size = isMain ? Logic.iconSize(e.d) : 34;
+      if (b.size !== size) { b.size = size; b.el.style.width = b.el.style.height = size + 'px'; }
+      b.el.className = 'toilet ' + (isMain ? 'target' : 'other') + (e.open === false ? ' closed' : '');
+      write(b.name, nameOf(e.t));
+      write(b.state, stateText(e.open));
+      b.state.className = e.open === true ? 'yes' : e.open === false ? 'no' : '';
+      b.el.setAttribute('aria-label', `${nameOf(e.t)}, ${stateText(e.open)}, ${Math.round(e.d)} ${T.metres}`);
+    }
+    render();
+  }
+
+  // Cerchi a 50, 100 e 150 metri, fascio e freccia: si ridisegnano solo se cambiano.
+  function radar() {
     const zoom = map.getZoom();
+    const { x, y } = layout.me;
+    const key = [x, y, zoom.toFixed(3), shown.lat.toFixed(2)].join();
+    if (key === radarKey) return;
+    radarKey = key;
     const mpp = 40075016.686 * Math.cos(shown.lat * Math.PI / 180) / (512 * 2 ** zoom);
     let svg = '';
     for (const m of [50, 100, 150]) {
       const r = m / mpp;
-      svg += `<circle cx="${me.x}" cy="${me.y}" r="${r}" fill="none" stroke="#7CFFB2" stroke-opacity=".3" stroke-width="1.5"/>` +
-        `<text x="${me.x + 4}" y="${me.y + r - 5}" fill="#9DB8AD" font-size="11">${m} m</text>`;
+      svg += `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#7CFFB2" stroke-opacity=".3" stroke-width="1.5"/>` +
+        `<text x="${x + 4}" y="${y + r - 5}" fill="#9DB8AD" font-size="11">${m} m</text>`;
     }
-    const { x, y } = me;
     svg += `<path d="M${x} ${y}L${x - 75} ${y - 210}Q${x} ${y - 240} ${x + 75} ${y - 210}Z" fill="#7CFFB2" fill-opacity=".09"/>` +
       `<circle cx="${x}" cy="${y}" r="32" fill="#7CFFB2" fill-opacity=".18"/>` +
       `<path d="M${x} ${y - 28}L${x + 22} ${y + 22}L${x} ${y + 11}L${x - 22} ${y + 22}Z" fill="#7CFFB2" stroke="#062017" stroke-width="3" stroke-linejoin="round"/>`;
     $('radar').innerHTML = svg;
-
-    const list = toilets.map((t) => ({ t, d: Logic.distance(shown, t) })).sort((a, b) => a.d - b.d);
-    const main = list.find((e) => e.t.id === chosen) || list[0];
-    const placed = [];
-    const used = new Set();
-    let others = 0;
-    for (const e of main ? [main, ...list.filter((o) => o !== main)] : []) {
-      const p = map.project([e.t.lon, e.t.lat]);
-      const at = Logic.clampToBox(me, p, box);
-      const isMain = e === main;
-      const size = isMain ? Logic.iconSize(e.d) : 34;
-      if (!isMain) {
-        if (at.outside && others >= 4) continue;
-        if (placed.some((q) => Math.hypot(q.x - at.x, q.y - at.y) < (q.size + size) / 2)) continue;
-        if (at.outside) others++;
-      }
-      placed.push({ x: at.x, y: at.y, size });
-      let b = buttons.get(e.t.id);
-      if (!b) {
-        b = document.createElement('button');
-        b.dataset.id = e.t.id;
-        b.innerHTML = ICON;
-        buttons.set(e.t.id, b);
-        $('icons').appendChild(b);
-      }
-      used.add(e.t.id);
-      b.className = 'toilet ' + (isMain ? 'target' : 'other');
-      b.style.cssText = `left:${at.x - size / 2}px;top:${at.y - size / 2}px;width:${size}px;height:${size}px;z-index:${isMain ? 2 : 1}`;
-      b.setAttribute('aria-label', `${e.t.name}, ${Math.round(e.d)} metri`);
-    }
-    for (const [id, b] of buttons) if (!used.has(id)) { b.remove(); buttons.delete(id); }
-    cards(main, main && Logic.clampToBox(me, map.project([main.t.lon, main.t.lat]), box).outside);
   }
 
-  function cards(main, outside) {
-    target = main || null;
+  const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+  // Sposta solo le icone: è l'unica cosa che gira a ogni fotogramma.
+  function render() {
+    if (!layout) measure();
+    let outside = false;
+    if (map && shown) {
+      radar();
+      const icons = [], labels = [];
+      let others = 0;
+      for (const e of main ? [main, ...list.filter((o) => o !== main)] : list) {
+        const b = buttons.get(e.t.id);
+        const at = Logic.clampToBox(layout.me, map.project([e.t.lon, e.t.lat]), layout.box);
+        const isMain = e === main;
+        const half = b.size / 2;
+        const icon = { left: at.x - half, right: at.x + half, top: at.y - half, bottom: at.y + half };
+        if (isMain) outside = at.outside;
+        const hide = !isMain && ((at.outside && others >= 4) || icons.some((q) => overlaps(q, icon)));
+        if (b.el.hidden !== hide) b.el.hidden = hide;
+        if (hide) continue;
+        if (at.outside && !isMain) others++;
+        icons.push(icon);
+        b.el.style.transform = `translate3d(${icon.left}px, ${icon.top}px, 0)`;
+        // Il nome si nasconde solo se finirebbe sopra un altro.
+        const label = { left: at.x - 55, right: at.x + 55, top: icon.bottom, bottom: icon.bottom + 32 };
+        const covered = !isMain && labels.some((q) => overlaps(q, label));
+        b.label.style.visibility = covered ? 'hidden' : 'visible';
+        if (!covered) labels.push(label);
+      }
+    } else {
+      for (const b of buttons.values()) b.el.hidden = true;
+      $('radar').textContent = ''; radarKey = '';
+    }
+    cards(outside);
+  }
+
+  function cards(outside) {
     $('nearest').hidden = !chosen;
     $('retry').hidden = !problem || !map;
-    $('distance').textContent = main ? Math.round(main.d) + ' m' : '– m';
-    $('kind').textContent = main ? main.t.kind : '';
-    $('status').textContent = !fix ? 'Cerco la tua posizione…'
-      : !main ? (loading ? 'Cerco i bagni…' : 'Nessun bagno trovato')
-      : main.d <= 25 ? 'Sei arrivato' : outside ? 'Fuori mappa, continua' : 'Eccolo sulla mappa';
-    $('name').textContent = main ? main.t.name : 'Latrinapp';
-    $('tags').textContent = problem || (main ? main.t.tags.join(' · ') : '');
+    write($('distance'), main ? Math.round(main.d) + ' m' : '– m');
+    write($('kind'), !main ? '' : main.t.own ? T.publicToilet : T.toiletIn(T.places[main.t.place]));
+    write($('status'), gpsStatus ? T[gpsStatus]
+      : !fix ? T.searchingGps
+      : !main ? (loading ? T.searching : list.length ? T.allClosed : problem === 'download' ? T.noData : T.none)
+      : main.d <= 25 ? T.arrived : outside ? T.offMap : T.onMap);
+    write($('name'), main ? nameOf(main.t) : 'Latrinapp');
+    write($('open'), main ? stateText(main.open) : '');
+    $('open').className = !main ? '' : main.open === true ? 'yes' : main.open === false ? 'no' : '';
+    const tags = !main ? [] : main.t.tags.map((k) => T[k]);
+    if (main && main.t.own && main.t.hours) tags.push(T.hours + main.t.hours);
+    write($('tags'), problem ? T[problem] : tags.join(' · '));
   }
 
   // Vibra una volta quando un bagno entra entro 50 m.
@@ -139,7 +213,7 @@
     if (!fix) return;
     for (const t of toilets) {
       const d = Logic.distance(fix, t);
-      if (d <= 50 && !alerted.has(t.id)) {
+      if (d <= 50 && !alerted.has(t.id) && stateOf(t) !== false) {
         // Un solo avviso per i bagni vicini tra loro.
         const already = toilets.some((o) => alerted.has(o.id) && Logic.distance(fix, o) <= 80);
         alerted.add(t.id);
@@ -168,72 +242,90 @@
 
   async function refresh(force) {
     if (!fix || loading) return;
-    const stale = !fetchedAt || Logic.distance(fix, fetchedAt) > 400;
+    const stale = !fetchedAt || Logic.distance(fix, fetchedAt) > REFETCH;
     if (!force && (!stale || Date.now() - lastTry < 30000)) return;
-    loading = true; lastTry = Date.now(); problem = ''; draw();
+    loading = true; lastTry = Date.now(); problem = ''; update();
     const at = { lat: fix.lat, lon: fix.lon };
     try {
-      let found = await ask(1500, at);
-      if (!found.length) found = await ask(5000, at);
-      toilets = found; fetchedAt = at;
-      try { localStorage.setItem('toilets', JSON.stringify({ toilets, at })); } catch (e) { /* pieno */ }
+      toilets = await ask(FETCH, at); fetchedAt = at;
+      hoursCache.clear();
+      try { localStorage.setItem('toilets2', JSON.stringify({ toilets, at })); } catch (e) { /* pieno */ }
     } catch (e) {
-      problem = 'Non riesco a scaricare i bagni: controlla la connessione.';
+      problem = 'download';
     }
-    loading = false; checkArrival(); draw();
-    if (!map) cards(null);
+    loading = false; checkArrival(); update();
   }
 
-  // Muove la mappa con dolcezza; si ferma quando non c'è più niente da muovere.
+  // La posizione scorre per tutto l'intervallo tra due letture GPS e la rotazione
+  // è smorzata in base al tempo, così il movimento non dipende dai fotogrammi.
   let frame = 0;
-  function animate() {
+  function animate(now) {
     frame = 0;
     if (!fix || !map) return;
-    if (!shown || Logic.distance(shown, fix) > 300) {
-      shown = { lat: fix.lat, lon: fix.lon };
-      map.setZoom(ZOOM);
-    }
+    const dt = lastFrameAt ? Math.min(100, now - lastFrameAt) : 16;
+    lastFrameAt = now;
+    const k = Math.min(1, Math.max(0, (now - tween.start) / tween.duration));
+    shown = { lat: tween.from.lat + (tween.to.lat - tween.from.lat) * k,
+      lon: tween.from.lon + (tween.to.lon - tween.from.lon) * k };
     const turn = ((heading - shownHeading + 540) % 360) - 180;
-    const move = Logic.distance(shown, fix);
-    shownHeading = (shownHeading + turn * 0.2 + 360) % 360;
-    shown = { lat: shown.lat + (fix.lat - shown.lat) * 0.15, lon: shown.lon + (fix.lon - shown.lon) * 0.15 };
-    const me = userPoint();
+    shownHeading = (shownHeading + turn * (1 - Math.exp(-dt / 180)) + 360) % 360;
+    const { y } = layout.me;
     map.jumpTo({ center: [shown.lon, shown.lat], bearing: shownHeading,
-      padding: { top: Math.max(0, 2 * me.y - innerHeight), bottom: 0, left: 0, right: 0 } });
-    if (Math.abs(turn) > 0.5 || move > 0.5) wake();
+      padding: { top: Math.max(0, 2 * y - innerHeight), bottom: 0, left: 0, right: 0 } });
+    if (k < 1 || Math.abs(turn) > 0.2) wake(); else lastFrameAt = 0;
   }
   function wake() { if (!frame) frame = requestAnimationFrame(animate); }
+
+  function moveTo(point) {
+    const now = performance.now();
+    const jump = !shown || Logic.distance(shown, point) > 300;
+    const duration = jump ? 1 : Math.min(1500, Math.max(300, now - lastFixAt));
+    lastFixAt = now;
+    if (jump) { shown = point; if (map) map.setZoom(ZOOM); }
+    tween = { from: shown, to: point, start: now, duration };
+    wake();
+  }
 
   // In cammino vale la direzione del GPS, da fermi quella della bussola.
   function steer() {
     const walking = fix && fix.speed > 1 && fix.bearing >= 0;
     const next = walking ? fix.bearing : compass;
     if (next == null) return;
-    if (Math.abs(((next - heading + 540) % 360) - 180) > 2) { heading = next; wake(); }
+    if (Math.abs(((next - heading + 540) % 360) - 180) > 0.5) { heading = next; if (tween) wake(); }
   }
 
   window.app = {
     onLocation(lat, lon, accuracy, speed, bearing) {
       fix = { lat, lon, accuracy, speed, bearing };
+      gpsStatus = '';
       $('settings').hidden = true;
-      steer(); wake(); checkArrival(); refresh(false);
-      if (!map) cards(null);
+      if (!layout) measure();
+      steer(); moveTo({ lat, lon }); checkArrival(); update(); refresh(false);
     },
     onHeading(deg) { compass = deg; steer(); },
     onStatus(what) {
-      $('status').textContent = what === 'denied' ? 'Permesso posizione negato' : 'Posizione disattivata';
+      gpsStatus = what === 'denied' ? 'denied' : 'off';
       $('settings').hidden = false;
+      render();
     }
   };
 
   $('icons').addEventListener('click', (e) => {
     const b = e.target.closest('.toilet');
-    if (b) { chosen = b.dataset.id; draw(); }
+    if (b) { chosen = b.dataset.id; update(); }
   });
-  $('nearest').addEventListener('click', () => { chosen = null; draw(); });
+  $('nearest').addEventListener('click', () => { chosen = null; update(); });
   $('retry').addEventListener('click', () => refresh(true));
   $('settings').addEventListener('click', () => window.Android?.openSettings());
-  addEventListener('resize', () => { wake(); draw(); });
-  setInterval(() => refresh(false), 15000);
-  if (problem) cards(null);
+  function relayout() { measure(); radarKey = ''; if (tween) wake(); render(); }
+  addEventListener('resize', relayout);
+  const watcher = new ResizeObserver(relayout);
+  watcher.observe($('top'));
+  watcher.observe($('bottom'));
+
+  document.documentElement.lang = T === texts('it') ? 'it' : 'en';
+  for (const id of ['nearest', 'retry', 'settings']) $(id).textContent = T[id];
+  update();
+  // Ogni 15 secondi: nuovi dati se serve, e aperto/chiuso aggiornato.
+  setInterval(() => { update(); refresh(false); }, 15000);
 })();
