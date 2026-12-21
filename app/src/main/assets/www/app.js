@@ -5,8 +5,7 @@
   const FETCH = 1200;         // si scarica un po' di più...
   const REFETCH = 200;        // ...così dopo 200 m il chilometro è ancora coperto
   const T = texts(navigator.language);
-  const SERVERS = ['https://overpass-api.de/api/interpreter',
-    'https://overpass.private.coffee/api/interpreter'];
+  const SERVERS = 2;          // gli indirizzi stanno in MainActivity
   const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="2" width="5" height="9" rx="1"/><path d="M4.5 12H20c0 4-2.6 6.4-5.8 7l.8 3H8l.8-3.6C6 17 4.5 14.8 4.5 12z"/></svg>';
 
   let target = null;          // bagno mostrato nelle schede
@@ -22,7 +21,7 @@
   let layout = null, radarKey = '';
   const hoursCache = new Map();
   let toilets = [];
-  let fetchedAt = null, lastTry = 0, loading = false, problem = '';
+  let fetchedAt = null, lastTry = 0, loading = false, problem = '', errorCode = '';
   let alerted = new Set();
   const buttons = new Map();  // riusati, così un tocco non va perso durante i ridisegni
 
@@ -204,7 +203,7 @@
     $('open').className = !main ? '' : main.open === true ? 'yes' : main.open === false ? 'no' : '';
     const tags = !main ? [] : main.t.tags.map((k) => T[k]);
     if (main && main.t.own && main.t.hours) tags.push(T.hours + main.t.hours);
-    write($('tags'), problem ? T[problem] : tags.join(' · '));
+    write($('tags'), problem === 'download' ? `${T.download} (${errorCode})` : problem ? T[problem] : tags.join(' · '));
   }
 
   // Vibra una volta quando un bagno entra entro 50 m.
@@ -225,11 +224,11 @@
     const around = `(around:${radius},${at.lat},${at.lon})`;
     const query = `[out:json][timeout:20];(nwr["amenity"="toilets"]${around};nwr["toilets"="yes"]${around};);out center 400;`;
     let error;
-    for (const url of SERVERS) {
+    for (let server = 0; server < SERVERS; server++) {
       const stop = new AbortController();
-      const timer = setTimeout(() => stop.abort(), 25000);
+      const timer = setTimeout(() => stop.abort(), 40000);
       try {
-        const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), signal: stop.signal });
+        const res = await fetch('/overpass?' + new URLSearchParams({ server, data: query }), { signal: stop.signal });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
         if (json.remark && !json.elements.length) throw new Error(json.remark);
@@ -251,6 +250,7 @@
       try { localStorage.setItem('toilets2', JSON.stringify({ toilets, at })); } catch (e) { /* pieno */ }
     } catch (e) {
       problem = 'download';
+      errorCode = e.message.slice(0, 40);
     }
     loading = false; checkArrival(); update();
   }

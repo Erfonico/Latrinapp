@@ -31,12 +31,19 @@ import android.widget.FrameLayout;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
 import java.util.Locale;
 
 /** Guscio nativo: GPS, bussola e vibrazione. L'interfaccia sta in assets/www. */
 public class MainActivity extends Activity implements LocationListener, SensorEventListener {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int PERMISSION_REQUEST = 1;
+    private static final String APP_URL = "https://github.com/Erfonico/Latrinapp";
+    private static final String[] OVERPASS = {"https://overpass-api.de/api/interpreter",
+            "https://overpass.private.coffee/api/interpreter"};
 
     private WebView web;
     private LocationManager locations;
@@ -60,9 +67,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        // Overpass chiede che ogni app si identifichi.
-        s.setUserAgentString(s.getUserAgentString()
-                + " Latrinapp/1.0 (+https://github.com/Erfonico/Latrinapp)");
         web.addJavascriptInterface(new Bridge(), "Android");
         web.setWebViewClient(new Client());
 
@@ -216,6 +220,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             Uri url = request.getUrl();
             if (!HOST.equals(url.getHost())) return null;
             String path = url.getPath() == null ? "" : url.getPath().substring(1);
+            if (path.equals("overpass")) return overpass(url);
             String type = path.endsWith(".js") ? "text/javascript"
                     : path.endsWith(".css") ? "text/css"
                     : path.endsWith(".html") ? "text/html" : "text/plain";
@@ -224,6 +229,47 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             } catch (IOException e) {
                 return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null,
                         new ByteArrayInputStream(new byte[0]));
+            }
+        }
+
+        // La richiesta parte da qui e non dalla pagina: Overpass rifiuta chi non si
+        // identifica, e dalla WebView le intestazioni non si possono scegliere.
+        private WebResourceResponse overpass(Uri url) {
+            try {
+                String server = OVERPASS["1".equals(url.getQueryParameter("server")) ? 1 : 0];
+                byte[] body = ("data=" + URLEncoder.encode(url.getQueryParameter("data"), "UTF-8"))
+                        .getBytes("UTF-8");
+                HttpURLConnection c = (HttpURLConnection) new URL(server).openConnection();
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(25000);
+                c.setRequestMethod("POST");
+                c.setRequestProperty("User-Agent", "Latrinapp/" + version() + " (+" + APP_URL + ")");
+                c.setRequestProperty("Referer", APP_URL);
+                c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                c.setDoOutput(true);
+                try (OutputStream out = c.getOutputStream()) {
+                    out.write(body);
+                }
+                int code = c.getResponseCode();
+                if (code != 200) return failure(code);
+                return new WebResourceResponse("application/json", "UTF-8", c.getInputStream());
+            } catch (IOException | RuntimeException e) {
+                return failure(502);
+            }
+        }
+
+        private WebResourceResponse failure(int code) {
+            // WebView non accetta i codici 3xx.
+            int status = code >= 400 && code < 600 ? code : 502;
+            return new WebResourceResponse("text/plain", "UTF-8", status, "Error", null,
+                    new ByteArrayInputStream(new byte[0]));
+        }
+
+        private String version() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (PackageManager.NameNotFoundException e) {
+                return "1";
             }
         }
 
