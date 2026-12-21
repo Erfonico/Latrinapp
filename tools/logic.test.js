@@ -18,9 +18,12 @@ test('bagni privati esclusi, locali inclusi', () => {
   assert.strictEqual(L.toToilet(el({ amenity: 'bar', toilets: 'no' })), null);
 });
 
-test('icona fuori mappa fermata sul bordo, nella stessa direzione', () => {
-  const p = L.clampToBox({ x: 200, y: 500 }, { x: 300, y: -300 }, { left: 40, right: 360, top: 100, bottom: 700 });
-  assert.deepStrictEqual(p, { x: 250, y: 100, outside: true });
+test('percorso: punto più vicino, scarto e metri che restano', () => {
+  const line = [[7, 45], [7, 45.001], [7.001, 45.001]];
+  const r = L.along({ lat: 45.0005, lon: 7.0001 }, line);
+  assert.strictEqual(r.index, 0);
+  assert.ok(Math.abs(r.off - 7.9) < 0.5);
+  assert.ok(Math.abs(r.left - (55.6 + 78.6)) < 1);
 });
 
 test('icona più grande avvicinandosi', () => {

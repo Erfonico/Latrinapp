@@ -6,10 +6,11 @@ A radar-style Android app to find toilets near you, both public ones and those i
 - Also lists bars, cafés, restaurants, fast food places, pubs and petrol stations with no toilet information, marked "Toilet not confirmed: ask".
 - Each toilet shows the name of the place and whether it is open or closed. Closed ones are grey and are never picked as the nearest.
 - The map turns with you: the arrow always points where you are heading.
-- Toilets off the screen stay on its edge and grow as you get closer.
+- Only the toilets inside the visible map are shown; pinch to zoom out.
+- Press **Go** for a walking route, drawn as arrows moving towards the destination.
 - Vibrates when you are within 50 metres.
 - English and Italian, following the phone language.
-- No route drawn, no account, no ads.
+- No account, no ads.
 
 Opening hours come from OpenStreetMap and are often missing: those places show "Hours unknown". Public and school holidays are not taken into account.
 
@@ -19,7 +20,7 @@ Download the APK from the [Releases](https://github.com/Erfonico/Latrinapp/relea
 
 ## Privacy
 
-The app has no server of its own. To work, it requests the map area around you from [OpenFreeMap](https://openfreemap.org) and sends the search coordinates to the Overpass servers (`ovp.dresel.systems`, `overpass-api.de`, `overpass.private.coffee`). Your location is used only while the app is open.
+The app has no server of its own. To work, it requests the map area around you from [OpenFreeMap](https://openfreemap.org) and sends the search coordinates to the Overpass servers (`ovp.dresel.systems`, `overpass-api.de`, `overpass.private.coffee`). When you press **Go**, your position and the destination are sent to the [FOSSGIS routing server](https://routing.openstreetmap.de/about.html), which keeps requests in its logs. Your location is used only while the app is open.
 
 ## Development
 

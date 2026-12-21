@@ -17,6 +17,7 @@
   let zoom = ZOOM;
   let tween = null, lastFixAt = 0, lastFrameAt = 0;
   let list = [];              // bagni entro 1 km, dal più vicino
+  let route = null;           // percorso in corso: { dest, line, at, busy, failed, left }
   let main = null;
   let gpsStatus = '';
   let layout = null, radarKey = '';
@@ -76,7 +77,7 @@
     const bottom = $('bottom').getBoundingClientRect().top;
     layout = {
       me: { x: innerWidth / 2, y: Math.max(innerHeight / 2, top + (bottom - top) * 0.68) },
-      box: { left: 60, right: innerWidth - 60, top: top + 44, bottom: bottom - 70 }
+      box: { left: 10, right: innerWidth - 10, top, bottom }
     };
   }
 
@@ -115,7 +116,7 @@
   // Ricalcola elenco, stato e schede: quando cambiano posizione, dati o ora.
   function update() {
     list = !fix ? [] : toilets.map((t) => ({ t, d: Logic.distance(fix, t) }))
-      .filter((e) => e.d <= RADIUS)
+      .filter((e) => e.d <= RADIUS && e.t.id !== route?.dest.id)
       .sort((a, b) => a.d - b.d);
     // Si tengono i più vicini, più il primo utilizzabile e quello scelto.
     let usable = false;
@@ -127,6 +128,11 @@
       if (first) usable = true;
       return i < SHOWN || first || picked;
     });
+    if (route && fix) {
+      const d = Logic.distance(fix, route.dest);
+      list.unshift({ t: route.dest, d, open: stateOf(route.dest) });
+      route.left = route.line ? Logic.along(fix, route.line).left : d;
+    }
     // Un bagno chiuso non viene mai scelto da solo come più vicino.
     main = list.find((e) => e.t.id === chosen) || list.find((e) => e.open !== false) || null;
 
@@ -172,21 +178,22 @@
   function render() {
     if (!layout) measure();
     let outside = false;
+    drawPath(performance.now());
     if (map && shown) {
       radar();
       const icons = [], labels = [];
-      let others = 0;
       for (const e of main ? [main, ...list.filter((o) => o !== main)] : list) {
         const b = buttons.get(e.t.id);
-        const at = Logic.clampToBox(layout.me, map.project([e.t.lon, e.t.lat]), layout.box);
+        const at = map.project([e.t.lon, e.t.lat]);
+        const { box } = layout;
+        const off = at.x < box.left || at.x > box.right || at.y < box.top || at.y > box.bottom;
         const isMain = e === main;
         const half = b.size / 2;
         const icon = { left: at.x - half, right: at.x + half, top: at.y - half, bottom: at.y + half };
-        if (isMain) outside = at.outside;
-        const hide = !isMain && ((at.outside && others >= 4) || icons.some((q) => overlaps(q, icon)));
+        if (isMain) outside = off;
+        const hide = off || (!isMain && icons.some((q) => overlaps(q, icon)));
         if (b.el.hidden !== hide) b.el.hidden = hide;
         if (hide) continue;
-        if (at.outside && !isMain) others++;
         icons.push(icon);
         b.el.style.transform = `translate3d(${icon.left}px, ${icon.top}px, 0)`;
         // Il nome si nasconde solo se finirebbe sopra un altro.
@@ -203,20 +210,82 @@
   }
 
   function cards(outside) {
-    $('nearest').hidden = !chosen;
+    $('nearest').hidden = !chosen || !!route;
+    $('go').hidden = !main || !map || !!route;
+    $('stop').hidden = !route;
     $('retry').hidden = !problem || !map;
-    write($('distance'), main ? Math.round(main.d) + ' m' : '– m');
+    write($('distance'), main ? Math.round(route?.line ? route.left : main.d) + ' m' : '– m');
     write($('kind'), !main ? '' : main.t.own ? T.publicToilet : T.toiletIn(T.places[main.t.place]));
     write($('status'), gpsStatus ? T[gpsStatus]
       : !fix ? T.searchingGps
       : !main ? (loading ? T.searching : list.length ? T.allClosed : problem === 'download' ? T.noData : T.none)
-      : main.d <= 25 ? T.arrived : outside ? T.offMap : T.onMap);
+      : main.d <= 25 ? T.arrived : route ? (route.line ? T.follow : route.failed ? T.routeError : T.routing)
+      : outside ? T.offMap : T.onMap);
     write($('name'), main ? nameOf(main.t) : 'Latrinapp');
     write($('open'), main ? stateText(main.open) : '');
     $('open').className = !main ? '' : main.open === true ? 'yes' : main.open === false ? 'no' : '';
     const tags = !main ? [] : main.t.tags.map((k) => T[k]);
     if (main && main.t.own && main.t.hours) tags.push(T.hours + main.t.hours);
     write($('tags'), problem === 'download' ? `${T.download} (${errorCode})` : problem ? T[problem] : tags.join(' · '));
+    if (route?.failed) write($('tags'), T.routeError);
+  }
+
+  async function findRoute() {
+    const r = route;
+    if (!r || r.busy || !fix) return;
+    r.busy = true; r.failed = false; r.at = Date.now(); update();
+    try {
+      const from = `${fix.lon},${fix.lat}`, to = `${r.dest.lon},${r.dest.lat}`;
+      const res = await fetch('/route?' + new URLSearchParams({ from, to }));
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const json = await res.json();
+      // L'ultimo tratto porta dalla strada fino al bagno.
+      r.line = [...json.routes[0].geometry.coordinates, [r.dest.lon, r.dest.lat]];
+    } catch (e) {
+      r.failed = true;
+    }
+    r.busy = false;
+    if (route === r) { update(); flow(); }
+  }
+
+  // Frecce che scorrono lungo il percorso, dal punto in cui ti trovi.
+  const GAP = 26, SPEED = 36;   // pixel tra le frecce e pixel al secondo
+  function drawPath(now) {
+    const canvas = $('path');
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const width = Math.round(innerWidth * ratio), height = Math.round(innerHeight * ratio);
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    const g = canvas.getContext('2d');
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, innerWidth, innerHeight);
+    if (!route?.line || !map || !shown) return;
+    const here = Logic.along(shown, route.line);
+    const points = [here.point, ...route.line.slice(here.index + 1)].map((p) => map.project(p));
+    g.strokeStyle = '#7CFFB2'; g.lineWidth = 4; g.lineCap = g.lineJoin = 'round';
+    let next = (now / 1000 * SPEED) % GAP;
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i], b = points[i + 1];
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      for (; next < length; next += GAP) {
+        const x = a.x + (b.x - a.x) * next / length, y = a.y + (b.y - a.y) * next / length;
+        if (x < 0 || x > innerWidth || y < 0 || y > innerHeight) continue;
+        g.save(); g.translate(x, y); g.rotate(angle);
+        g.beginPath(); g.moveTo(-4, -7); g.lineTo(4, 0); g.lineTo(-4, 7); g.stroke();
+        g.restore();
+      }
+      next -= length;
+    }
+  }
+
+  let flowing = 0;
+  function flow() {
+    if (flowing) return;
+    const step = (now) => {
+      drawPath(now);
+      flowing = route?.line ? requestAnimationFrame(step) : 0;
+    };
+    flowing = requestAnimationFrame(step);
   }
 
   // Vibra una volta quando un bagno entra entro 50 m.
@@ -323,7 +392,7 @@
     if (!fingers.has(e.pointerId)) return;
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (!pinch || !map) return;
-    zoom = Math.min(19, Math.max(13.5, pinch.zoom + Math.log2(spread() / pinch.distance)));
+    zoom = Math.min(19, Math.max(13, pinch.zoom + Math.log2(spread() / pinch.distance)));
     if (tween) wake(); else map.setZoom(zoom);
   });
   for (const type of ['pointerup', 'pointercancel']) {
@@ -345,6 +414,9 @@
       $('settings').hidden = true;
       if (!layout) measure();
       steer(); moveTo({ lat, lon }); checkArrival(); update(); refresh(false);
+      // Fuori strada di 40 m: nuovo percorso, al massimo ogni 10 secondi.
+      if (route && Date.now() - route.at > 10000 &&
+          (!route.line || Logic.along(fix, route.line).off > Math.max(40, accuracy))) findRoute();
     },
     onHeading(deg) { compass = deg; steer(); },
     onStatus(what) {
@@ -359,6 +431,13 @@
     if (b) { chosen = b.dataset.id; update(); }
   });
   $('nearest').addEventListener('click', () => { chosen = null; update(); });
+  $('go').addEventListener('click', () => {
+    if (!main) return;
+    chosen = main.t.id;
+    route = { dest: main.t, line: null, at: 0 };
+    findRoute();
+  });
+  $('stop').addEventListener('click', () => { route = null; chosen = null; update(); });
   $('retry').addEventListener('click', () => refresh(true));
   $('settings').addEventListener('click', () => window.Android?.openSettings());
   function relayout() { measure(); radarKey = ''; if (tween) wake(); render(); }
@@ -368,7 +447,7 @@
   watcher.observe($('bottom'));
 
   document.documentElement.lang = T === texts('it') ? 'it' : 'en';
-  for (const id of ['nearest', 'retry', 'settings']) $(id).textContent = T[id];
+  for (const id of ['go', 'stop', 'nearest', 'retry', 'settings']) $(id).textContent = T[id];
   update();
   // Ogni 15 secondi: nuovi dati se serve, e aperto/chiuso aggiornato.
   setInterval(() => { update(); refresh(false); }, 15000);

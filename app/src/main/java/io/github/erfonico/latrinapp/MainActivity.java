@@ -41,6 +41,7 @@ import java.util.Locale;
 public class MainActivity extends Activity implements LocationListener, SensorEventListener {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int PERMISSION_REQUEST = 1;
+    private static final String ROUTER = "https://routing.openstreetmap.de/routed-foot/route/v1/foot/";
     private static final String APP_URL = "https://github.com/Erfonico/Latrinapp";
     // Il primo ha solo i dati europei, gli altri tutto il mondo.
     private static final String[] OVERPASS = {"https://ovp.dresel.systems/api/interpreter",
@@ -223,6 +224,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (!HOST.equals(url.getHost())) return null;
             String path = url.getPath() == null ? "" : url.getPath().substring(1);
             if (path.equals("overpass")) return overpass(url);
+            if (path.equals("route")) return route(url);
             String type = path.endsWith(".js") ? "text/javascript"
                     : path.endsWith(".css") ? "text/css"
                     : path.endsWith(".html") ? "text/html" : "text/plain";
@@ -241,23 +243,47 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 String server = OVERPASS[Integer.parseInt(url.getQueryParameter("server"))];
                 byte[] body = ("data=" + URLEncoder.encode(url.getQueryParameter("data"), "UTF-8"))
                         .getBytes("UTF-8");
-                HttpURLConnection c = (HttpURLConnection) new URL(server).openConnection();
-                c.setConnectTimeout(10000);
-                c.setReadTimeout(25000);
+                HttpURLConnection c = connect(server);
                 c.setRequestMethod("POST");
-                c.setRequestProperty("User-Agent", "Latrinapp/" + version() + " (+" + APP_URL + ")");
-                c.setRequestProperty("Referer", APP_URL);
                 c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
                 c.setDoOutput(true);
                 try (OutputStream out = c.getOutputStream()) {
                     out.write(body);
                 }
-                int code = c.getResponseCode();
-                if (code != 200) return failure(code);
-                return new WebResourceResponse("application/json", "UTF-8", c.getInputStream());
+                return reply(c);
             } catch (IOException | RuntimeException e) {
                 return failure(502);
             }
+        }
+
+        // Percorso a piedi tra due punti "lon,lat".
+        private WebResourceResponse route(Uri url) {
+            try {
+                return reply(connect(ROUTER + point(url.getQueryParameter("from")) + ";"
+                        + point(url.getQueryParameter("to")) + "?overview=full&geometries=geojson"));
+            } catch (IOException | RuntimeException e) {
+                return failure(502);
+            }
+        }
+
+        private String point(String text) {
+            String[] p = text.split(",");
+            return Double.parseDouble(p[0]) + "," + Double.parseDouble(p[1]);
+        }
+
+        private HttpURLConnection connect(String address) throws IOException {
+            HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(25000);
+            c.setRequestProperty("User-Agent", "Latrinapp/" + version() + " (+" + APP_URL + ")");
+            c.setRequestProperty("Referer", APP_URL);
+            return c;
+        }
+
+        private WebResourceResponse reply(HttpURLConnection c) throws IOException {
+            int code = c.getResponseCode();
+            if (code != 200) return failure(code);
+            return new WebResourceResponse("application/json", "UTF-8", c.getInputStream());
         }
 
         private WebResourceResponse failure(int code) {

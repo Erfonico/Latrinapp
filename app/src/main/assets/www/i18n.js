@@ -3,7 +3,8 @@
   const TEXTS = {
     it: {
       searchingGps: 'Cerco la tua posizione…', searching: 'Cerco i bagni…', none: 'Nessun bagno entro 1 km',
-      allClosed: 'Bagni vicini tutti chiusi', arrived: 'Sei arrivato', offMap: 'Fuori mappa, continua',
+      allClosed: 'Bagni vicini tutti chiusi', arrived: 'Sei arrivato', offMap: 'Fuori mappa: rimpicciolisci', go: 'Vai', stop: 'Ferma', follow: 'Segui le frecce',
+      routing: 'Calcolo il percorso…', routeError: 'Percorso non disponibile: riprova',
       onMap: 'Eccolo sulla mappa', noData: 'Elenco dei bagni non disponibile',
       denied: 'Permesso posizione negato', off: 'Posizione disattivata',
       nearest: 'Torna al più vicino', retry: 'Riprova', settings: 'Apri impostazioni', metres: 'metri',
@@ -19,7 +20,8 @@
     },
     en: {
       searchingGps: 'Finding your location…', searching: 'Looking for toilets…', none: 'No toilets within 1 km',
-      allClosed: 'All nearby toilets are closed', arrived: 'You are there', offMap: 'Off the map, keep going',
+      allClosed: 'All nearby toilets are closed', arrived: 'You are there', offMap: 'Off the map: zoom out', go: 'Go', stop: 'Stop', follow: 'Follow the arrows',
+      routing: 'Calculating the route…', routeError: 'Route not available: try again',
       onMap: 'There it is on the map', noData: 'Toilet list not available',
       denied: 'Location permission denied', off: 'Location is off',
       nearest: 'Back to nearest', retry: 'Retry', settings: 'Open settings', metres: 'metres',

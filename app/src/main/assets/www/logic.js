@@ -59,15 +59,26 @@
     return parsed.getState(date);
   }
 
-  // Punto sul bordo del riquadro, sulla linea che va da "from" verso "to".
-  function clampToBox(from, to, box) {
-    let s = 1;
-    const dx = to.x - from.x, dy = to.y - from.y;
-    if (to.x < box.left) s = Math.min(s, (box.left - from.x) / dx);
-    if (to.x > box.right) s = Math.min(s, (box.right - from.x) / dx);
-    if (to.y < box.top) s = Math.min(s, (box.top - from.y) / dy);
-    if (to.y > box.bottom) s = Math.min(s, (box.bottom - from.y) / dy);
-    return { x: from.x + dx * s, y: from.y + dy * s, outside: s < 1 };
+  // Punto del percorso più vicino a "p": segmento, punto, scarto e metri che restano.
+  // "line" è una lista di coppie [lon, lat].
+  function along(p, line) {
+    const k = Math.cos(rad(p.lat));
+    const flat = ([lon, lat]) => ({ x: (lon - p.lon) * k, y: lat - p.lat });
+    const geo = ([lon, lat]) => ({ lon, lat });
+    let best = null;
+    for (let i = 0; i < line.length - 1; i++) {
+      const a = flat(line[i]), b = flat(line[i + 1]);
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const t = Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / (dx * dx + dy * dy || 1)));
+      const off = Math.hypot(a.x + dx * t, a.y + dy * t);
+      if (!best || off < best.off) {
+        best = { off, index: i, point: [line[i][0] + (line[i + 1][0] - line[i][0]) * t,
+          line[i][1] + (line[i + 1][1] - line[i][1]) * t] };
+      }
+    }
+    let left = 0, from = best.point;
+    for (const to of line.slice(best.index + 1)) { left += distance(geo(from), geo(to)); from = to; }
+    return { index: best.index, point: best.point, off: distance(p, geo(best.point)), left };
   }
 
   // Più sei vicino, più l'icona è grande: 30 px da 800 m, 68 px sotto i 100 m.
@@ -76,6 +87,6 @@
     return Math.round(30 + 38 * k);
   }
 
-  const api = { distance, toToilet, parseHours, openState, clampToBox, iconSize };
+  const api = { distance, toToilet, parseHours, openState, along, iconSize };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(this);
